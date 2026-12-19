@@ -1,0 +1,124 @@
+diff --git a/README.md b/README.md
+index 584e872..6b575e2 100644
+--- a/README.md
++++ b/README.md
+@@ -61,6 +61,7 @@
+ | J · P · M | 職業 · 寵物 · 放大小地圖 |
+ | Q(Shift+Q 一整組) · T(按住) · C | 丟東西 · 時間快轉 · 創造模式 |
+ | F 或連按兩下空白鍵 | 起飛 / 降落(要戴翅膀,創造模式不用);飛的時候空白鍵往上、Shift 往下 |
++| F3 | 座標顯示小數、所在區塊,和那裡 f32 能分辨的最小距離 |
+ | Enter | 主畫面進入遊戲 · 連線時聊天 |
+ 
+ <details>
+@@ -149,7 +150,7 @@ console.log('有世界:', 'voxelW4' in o, Object.keys(o).length, b.size);
+ <details>
+ <summary><b>🛠️ 開發:改之前要知道的</b></summary>
+ 
+-- 程式用 Bevy 的 ECS 寫:遊戲狀態是一份份資源,怪物、箭、動物、地上的東西、村民、一起玩的人都是實體。`src/` 73 個檔、37,879 行,`cargo test` 116 個測試(其中 4 個是匯出、量速度用的,要加 `--ignored` 才跑)。
++- 程式用 Bevy 的 ECS 寫:遊戲狀態是一份份資源,怪物、箭、動物、地上的東西、村民、一起玩的人都是實體。`src/` 73 個檔、37,916 行,`cargo test` 117 個測試(其中 4 個是匯出、量速度用的,要加 `--ignored` 才跑)。
+ - **`src/` 一個資料夾一類**(下面的表)。程式裡還是寫短名字(`crate::mobs`),由 `main.rs` 轉出。加新檔要改兩個地方:那個資料夾的 `mod.rs` 加 `pub mod`,`main.rs` 的 `use` 加名字。
+ 
+ | 資料夾 | 放什麼 |
+@@ -203,6 +204,7 @@ console.log('有世界:', 'voxelW4' in o, Object.keys(o).length, b.size);
+ 
+ 每一次改動一行,新的在上面。
+ 
++- 按 F3 顯示座標的小數、所在區塊,和那裡 f32 能分辨的最小距離(離原點越遠越大:一千格外是 1/16384 格,一百萬格外是 1/16 格)。
+ - 遊戲改名為「VOXEL 櫻與妖怪」:商店裡的 VOXEL 已經有人用。標題畫面、視窗標題、套件、海報都改了,存檔的資料夾不變。
+ - 準備上架 Microsoft Store:版本升到 1.0.0。連線頁多了守則和「檢舉」(複製最近的聊天、打開回報的網頁),也改掉「網頁版也能連」的錯字,其實只有電腦版能互連。商店頁的文字、海報、截圖放在 `msix/store/`。
+ - 離原點一千格以外的怪物和召喚的動物不再在平地上亂跳:有沒有撞牆改成直接記牆擋掉多少,不再拿走了多遠去推算(f32 的誤差會被當成撞牆)。
+diff --git a/src/dev/tests.rs b/src/dev/tests.rs
+index 8e7277d..ca2aa4a 100644
+--- a/src/dev/tests.rs
++++ b/src/dev/tests.rs
+@@ -3585,3 +3585,14 @@ fn ecs_title_buttons_take_a_whole_click() {
+     *w.resource_mut::<Stage>() = Stage::Title;
+     assert_eq!(drag(&mut w, quit, quit), (Stage::Title, true), "離開遊戲");
+ }
++
++/// F3 的 f32 間距:離原點越遠越大,負的一樣;小於 1 格寫成 2 的次方分之一
++#[test]
++fn f32_gap_grows_far_away() {
++    use crate::hud::{f32_gap, gap_text};
++    assert_eq!(gap_text(f32_gap(0.5)), "1/16777216");
++    assert_eq!(gap_text(f32_gap(1000.5)), "1/16384");
++    assert_eq!(gap_text(f32_gap(-1000.5)), "1/16384");
++    assert_eq!(gap_text(f32_gap(1_000_000.0)), "1/16");
++    assert_eq!(gap_text(f32_gap(16_777_216.0)), "2");
++}
+diff --git a/src/gui/hud.rs b/src/gui/hud.rs
+index 2f1d6a4..8064387 100644
+--- a/src/gui/hud.rs
++++ b/src/gui/hud.rs
+@@ -2,6 +2,17 @@
+ 
+ use crate::*;
+ 
++/// v 旁邊下一個 f32 跟它差多少:f32 只有 24 位有效數字,數字越大,能分辨的最小距離越大
++pub(crate) fn f32_gap(v: f32) -> f32 {
++    let a = v.abs();
++    a.next_up() - a
++}
++
++/// 間距寫成「1/16384」這種分數(小於 1 格時都是 2 的次方分之一),1 格以上寫整數
++pub(crate) fn gap_text(g: f32) -> String {
++    if g < 1.0 { format!("1/{}", (1.0 / g).round() as u64) } else { format!("{g}") }
++}
++
+ pub(crate) fn hud(
+     (world, terrain, chunks, clock, mining, mob_q): (Res<crate::world::World>, Res<crate::Terrain>, Res<crate::Chunks>, Res<crate::Clock>, Res<crate::Mining>, Query<&crate::mobs::Mob>),
+     (farm, pets, wallet, story, quests, tut): (Res<crate::farm::Farm>, crate::pets::PetsRef, Res<crate::Wallet>, Res<crate::Story>, Res<crate::village::Quests>, Res<crate::Tut>),
+@@ -12,9 +23,13 @@ pub(crate) fn hud(
+     (mut params, mut buffers): (ResMut<VoxelParams>, ResMut<Assets<ShaderBuffer>>),
+     (mini, mut parts, mut spans): (Option<Res<crate::minimap::Mini>>, Query<(&Hud, &mut Text, &mut Node, Option<&Children>), Without<HudAim>>, Query<&mut TextSpan>),
+     mut aim: Single<(&mut Text, &mut Node), (With<HudAim>, Without<Hud>)>,
++    (keys, mut f3): (Res<ButtonInput<KeyCode>>, Local<bool>),
+ ) {
+     let (me, tf) = me.into_inner();
+     let p = me.body.pos;
++    if keys.just_pressed(KeyCode::F3) {
++        *f3 = !*f3;
++    }
+     let (wx, wz) = (p[0].floor() as i32, p[2].floor() as i32);
+     let region = terrain::REGION_NAMES[terrain.0.region_at_world(wx, wz) as usize];
+     let mins = (clock.tod * 24.0 * 60.0) as u32;
+@@ -35,17 +50,28 @@ pub(crate) fn hud(
+         wallet.coins,
+         region,
+     );
+-    let coord = format!(
+-        "座標: X: {:.0}  Y: {:.0}  Z: {:.0}{}",
+-        p[0],
+-        p[1],
+-        p[2],
+-        match (inv.creative, me.body.flying) {
+-            (true, true) => "  創造模式 · 飛行中",
+-            (true, false) => "  創造模式",
+-            _ => "",
+-        }
+-    );
++    let mode = match (inv.creative, me.body.flying) {
++        (true, true) => "  創造模式 · 飛行中",
++        (true, false) => "  創造模式",
++        _ => "",
++    };
++    let coord = if *f3 {
++        // F3:小數兩位、在哪一塊區塊,和這裡的 f32 最小能分辨多少格(離原點越遠越大)
++        let c = crate::world::split(wx, wz).0;
++        format!(
++            "座標: X: {:.2}  Y: {:.2}  Z: {:.2}{}\n區塊 ({}, {})  f32 間距 X {}  Z {}",
++            p[0],
++            p[1],
++            p[2],
++            mode,
++            c.0,
++            c.1,
++            gap_text(f32_gap(p[0])),
++            gap_text(f32_gap(p[2])),
++        )
++    } else {
++        format!("座標: X: {:.0}  Y: {:.0}  Z: {:.0}{}", p[0], p[1], p[2], mode)
++    };
+     // 任務:新手引導是主線,村子的任務排在下面
+     let tq = tut_line(&tut);
+     let qline = quests.hud(&|id| inv.bag.count(id));

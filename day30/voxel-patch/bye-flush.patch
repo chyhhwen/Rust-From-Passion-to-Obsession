@@ -1,0 +1,47 @@
+diff --git a/README.md b/README.md
+index 6b575e2..0459254 100644
+--- a/README.md
++++ b/README.md
+@@ -150,7 +150,7 @@ console.log('有世界:', 'voxelW4' in o, Object.keys(o).length, b.size);
+ <details>
+ <summary><b>🛠️ 開發:改之前要知道的</b></summary>
+ 
+-- 程式用 Bevy 的 ECS 寫:遊戲狀態是一份份資源,怪物、箭、動物、地上的東西、村民、一起玩的人都是實體。`src/` 73 個檔、37,916 行,`cargo test` 117 個測試(其中 4 個是匯出、量速度用的,要加 `--ignored` 才跑)。
++- 程式用 Bevy 的 ECS 寫:遊戲狀態是一份份資源,怪物、箭、動物、地上的東西、村民、一起玩的人都是實體。`src/` 73 個檔、37,931 行,`cargo test` 117 個測試(其中 4 個是匯出、量速度用的,要加 `--ignored` 才跑)。
+ - **`src/` 一個資料夾一類**(下面的表)。程式裡還是寫短名字(`crate::mobs`),由 `main.rs` 轉出。加新檔要改兩個地方:那個資料夾的 `mod.rs` 加 `pub mod`,`main.rs` 的 `use` 加名字。
+ 
+ | 資料夾 | 放什麼 |
+@@ -204,6 +204,7 @@ console.log('有世界:', 'voxelW4' in o, Object.keys(o).length, b.size);
+ 
+ 每一次改動一行,新的在上面。
+ 
++- 房主關房間時,客人馬上看到「房主關了房間」:連線關掉前先把排著的訊息送出去(之前 bye 還沒送出去連線就關了,客人要等 20 秒才看到「網路斷了」)。
+ - 按 F3 顯示座標的小數、所在區塊,和那裡 f32 能分辨的最小距離(離原點越遠越大:一千格外是 1/16384 格,一百萬格外是 1/16 格)。
+ - 遊戲改名為「VOXEL 櫻與妖怪」:商店裡的 VOXEL 已經有人用。標題畫面、視窗標題、套件、海報都改了,存檔的資料夾不變。
+ - 準備上架 Microsoft Store:版本升到 1.0.0。連線頁多了守則和「檢舉」(複製最近的聊天、打開回報的網頁),也改掉「網頁版也能連」的錯字,其實只有電腦版能互連。商店頁的文字、海報、截圖放在 `msix/store/`。
+diff --git a/src/net/rtc.rs b/src/net/rtc.rs
+index 19165ce..1537a5c 100644
+--- a/src/net/rtc.rs
++++ b/src/net/rtc.rs
+@@ -364,6 +364,21 @@ fn run(
+                     }
+                 }
+                 Ok(Cmd::Close) | Err(mpsc::TryRecvError::Disconnected) => {
++                    // 先把排著的(關房間前送的 bye)寫出去、封包送完再關:不然對方要等 20 秒才知道
++                    for c in [r.as_mut(), u.as_mut()].into_iter().flatten() {
++                        for (bin, data) in c.queue.drain(..) {
++                            if let Some(mut ch) = rtc.channel(c.id) {
++                                let _ = ch.write(bin, &data);
++                            }
++                        }
++                    }
++                    loop {
++                        match rtc.poll_output() {
++                            Ok(Output::Transmit(t)) => { let _ = sock.send_to(&t.contents, t.destination); }
++                            Ok(Output::Event(_)) => {}
++                            _ => break,
++                        }
++                    }
+                     rtc.disconnect();
+                     return Ok(());
+                 }

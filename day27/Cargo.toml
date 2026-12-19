@@ -1,0 +1,9 @@
+[package]
+name = "day27"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bevy = { workspace = true }
+serde_json = { workspace = true }

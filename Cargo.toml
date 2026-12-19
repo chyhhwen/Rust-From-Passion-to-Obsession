@@ -1,0 +1,47 @@
+# Rust 從熱情到執著：30 天用 Bevy 做出迷你方塊世界（以 voxel-Bevy 為教材）
+#
+# 每一天是一個獨立的 Cargo 套件（day01～day30），題目都放在那一天的資料夾裡：
+#   src/bin/q1.rs   你的練習檔（把 todo!() 換成你的程式碼）
+#   examples/q1.rs  參考解答
+#
+# 請先進到某一天的資料夾再執行，例如：
+#   cd day05
+#   cargo run --bin q1        跑你自己寫的練習
+#   cargo run --example q1    跑參考解答
+#
+# 想一次檢查所有的程式都能編譯，就在這個資料夾執行：
+#   cargo check --workspace --all-targets
+# （不要在這裡用 cargo build 編全部：每一天都有叫 q1 的執行檔，會互相覆蓋。）
+[workspace]
+resolver = "3"
+members = ["day*"]
+# 第 30 天改的是 voxel-Bevy 本身（day30/voxel-patch/），不是這個 workspace 的套件
+exclude = ["day30"]
+
+# 每一天用到的套件版本都寫在這裡，各天的 Cargo.toml 用 `workspace = true` 引用，
+# 30 天才會用同一個版本。Bevy 鎖在 voxel-Bevy 用的 0.20.1。
+# debug 讓錯誤訊息印出系統和參數的名字，不然只會看到 <Enable the debug feature to see the name>（第 2 天）。
+[workspace.dependencies]
+bevy = { version = "=0.20.1", features = ["debug"] }
+# 連線的訊息（第 23 天起）：跟 voxel-Bevy 一樣用 JSON。Bevy 本來就用到，不會多編譯
+serde_json = "1"
+# 連線的傳輸層（第 24 天）：純 Rust 的 WebRTC，加密也用純 Rust（不用裝 OpenSSL）
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+# 互傳碼的複製貼上（第 24 天）：只要文字，不要圖片
+arboard = { version = "3", default-features = false }
+
+# 開發時讓相依套件用最佳化編譯，自己的程式維持快速編譯（第 1 天）
+[profile.dev.package."*"]
+opt-level = 3
+# 依賴套件不帶除錯資訊：沒人會進 bevy 裡面單步，帶著只會讓連結變慢、執行檔變大
+debug = false
+
+[profile.dev]
+opt-level = 1
+# 自己的程式只留行號：panic 的 backtrace 還看得到檔名和行號，但不帶變數資訊
+debug = "line-tables-only"
+
+# 中文斷字少了字典資料時，icu 在除錯模式每畫一次字就印一行警告（正式版不印）。
+# 斷行用不到那份字典，所以只對它關掉除錯檢查，讓終端機安靜。
+[profile.dev.package.icu_provider]
+debug-assertions = false
